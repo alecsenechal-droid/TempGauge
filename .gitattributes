@@ -1,0 +1,4 @@
+# Langage principal : C#. Les scripts Blender (Python) servent seulement a fabriquer les images.
+*.py linguist-detectable=false
+*.cmd text eol=crlf
+*.ps1 text eol=crlf

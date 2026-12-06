@@ -1,0 +1,10 @@
+# Recree par build.ps1
+bin/
+# Rendus d'essai et scenes Blender intermediaires (recreables avec finition.py et etats.py)
+mascotte/out/
+*.blend1
+
+# Telecharge par get-libs.ps1 depuis les depots officiels (voir THIRD-PARTY.md)
+lib/
+.claude/
+docs/_apercu.html
