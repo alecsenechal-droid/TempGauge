@@ -293,15 +293,27 @@ namespace TempGauge
     // ------------------------------------------------------------------ ce que la mascotte dit
     internal enum Mood { Ok, Effort, Charge, Chaud, Alerte, Dodo }
 
+    // Chaque humeur se dit en 4 temps : Etat (le titre) -> C'est quoi -> Cause -> Solution.
     internal sealed class Verdict
     {
-        public Mood Mood; public string Title, Why, Todo; public bool Urgent; public string UrgentKey;
+        public Mood Mood; public string Title, What, Cause, Todo; public bool Urgent; public string UrgentKey;
+    }
+
+    // une ligne du panneau Details : un titre de section, ou un libelle avec sa valeur
+    internal sealed class DetailRow
+    {
+        public bool Head; public string Label, Value;
+        public static DetailRow H(string t) { return new DetailRow { Head = true, Label = t }; }
+        public static DetailRow R(string l, string v) { return new DetailRow { Label = l, Value = v }; }
     }
 
     internal static class Brain
     {
         private static string Gb(long b) { return (b / 1073741824.0).ToString("0.0", CultureInfo.GetCultureInfo("fr-CA")) + " Go"; }
         private static string Cap(string s) { return string.IsNullOrEmpty(s) ? s : char.ToUpper(s[0]) + s.Substring(1); }
+
+        private const string WhatCpu = "Le processeur, c'est le cerveau de ton ordi. ";
+        private const string WhatSsd = "Le disque (SSD), c'est l'endroit où ton ordi range tes fichiers. ";
 
         public static Verdict Decide(Mesures m, Settings c)
         {
@@ -318,10 +330,11 @@ namespace TempGauge
                 return new Verdict
                 {
                     Mood = Mood.Alerte, Urgent = true, UrgentKey = "ssd",
-                    Title = "Ton disque (SSD) s'use",
-                    Why = sick ? "Windows signale que ton disque n'est plus en bonne santé."
-                        : wear ? "Ton disque a atteint " + Math.Round(m.SsdWear.Value) + " % de sa durée de vie prévue."
-                        : "Ton disque n'a presque plus de réserve pour remplacer ses zones usées.",
+                    Title = "Ton disque s'use",
+                    What = WhatSsd + "Comme un pneu, il s'use avec le temps, et là il approche de la fin.",
+                    Cause = sick ? "Windows dit que ton disque n'est plus en bonne santé."
+                        : wear ? "Il a déjà servi à " + Math.Round(m.SsdWear.Value) + " % de sa durée de vie prévue."
+                        : "Ses zones de secours, qui remplacent les zones usées, sont presque toutes utilisées.",
                     Todo = "Copie tes fichiers importants maintenant (clé USB, disque externe ou OneDrive). Ensuite, prévois de changer le disque."
                 };
             if (m.SsdTemp.HasValue && m.SsdTemp.Value >= c.SsdAlertC)
@@ -329,7 +342,8 @@ namespace TempGauge
                 {
                     Mood = Mood.Alerte, Urgent = true, UrgentKey = "ssdchaud",
                     Title = "Ton disque est brûlant",
-                    Why = "Le SSD est à " + Math.Round(m.SsdTemp.Value) + " °C. Trop chaud, il peut perdre des données.",
+                    What = WhatSsd + "Trop chaud, il peut perdre des fichiers.",
+                    Cause = "Il est à " + Math.Round(m.SsdTemp.Value) + " °C.",
                     Todo = "Enregistre ton travail, ferme les gros programmes et laisse l'ordi refroidir sur une table."
                 };
             // 2. processeur trop chaud longtemps
@@ -338,7 +352,8 @@ namespace TempGauge
                 {
                     Mood = Mood.Alerte, Urgent = true, UrgentKey = "cpuchaud",
                     Title = "Beaucoup trop chaud !",
-                    Why = "Le processeur reste à " + t + " °C." + (top != null && top.Cpu > 15 ? " C'est surtout " + top.Name + " qui le fait forcer." : ""),
+                    What = WhatCpu + "Là, il chauffe trop depuis un bon moment.",
+                    Cause = "Il reste à " + t + " °C." + (top != null && top.Cpu > 15 ? " C'est surtout " + top.Name + " qui le fait forcer." : ""),
                     Todo = "Enregistre ton travail" + (top != null && top.Cpu > 15 ? " et ferme " + top.Name : "") +
                            ". Pose l'ordi sur une table, aérations dégagées."
                 };
@@ -347,8 +362,9 @@ namespace TempGauge
                 return new Verdict
                 {
                     Mood = Mood.Chaud, Title = "J'ai chaud !",
-                    Why = (t >= c.RedMin ? "Le processeur est à " + t + " °C." : "Le disque est à " + Math.Round(m.SsdTemp.Value) + " °C.") +
-                          (top != null && top.Cpu > 15 ? " " + Cap(top.Name) + " me fait travailler fort." : ""),
+                    What = t >= c.RedMin ? WhatCpu + "Là, il chauffe." : WhatSsd + "Là, il chauffe.",
+                    Cause = (t >= c.RedMin ? "Le processeur est à " + t + " °C." : "Le disque est à " + Math.Round(m.SsdTemp.Value) + " °C.") +
+                            (top != null && top.Cpu > 15 ? " " + Cap(top.Name) + " me fait travailler fort." : ""),
                     Todo = "Pose l'ordi sur une table (pas sur le lit ni un coussin) pour que l'air passe." +
                            (topBrowser ? " Ferme les onglets lourds (vidéos, jeux)." : top != null && top.Cpu > 15 ? " Ferme " + top.Name + " si tu n'en as pas besoin." : "")
                 };
@@ -358,7 +374,8 @@ namespace TempGauge
                 {
                     Mood = Mood.Charge,
                     Title = bigBrowser ? "Trop d'onglets ouverts" : "Trop de choses ouvertes",
-                    Why = "La mémoire est pleine à " + m.RamPct + " %." + (big != null ? " " + Cap(big.Name) + " en prend le plus (" + Gb(big.Mem) + ")." : ""),
+                    What = "La mémoire, c'est la place de travail de ton ordi : tout ce qui est ouvert s'y trouve. Là, elle est presque pleine.",
+                    Cause = "Elle est pleine à " + m.RamPct + " %." + (big != null ? " " + Cap(big.Name) + " en prend le plus (" + Gb(big.Mem) + ")." : ""),
                     Todo = bigBrowser ? "Ferme les onglets de " + big.Name + " que tu n'utilises plus." :
                            big != null ? "Ferme " + big.Name + " ou d'autres programmes dont tu n'as plus besoin." :
                            "Ferme les programmes dont tu n'as plus besoin."
@@ -371,7 +388,8 @@ namespace TempGauge
                 return new Verdict
                 {
                     Mood = Mood.Effort, Title = "Je travaille fort",
-                    Why = who == null ? "Le processeur travaille beaucoup" + (t > 0 ? " (" + t + " °C)." : ".")
+                    What = WhatCpu + "Là, il a beaucoup de travail à faire.",
+                    Cause = who == null ? "Plusieurs petits travaux roulent en même temps" + (t > 0 ? " (" + t + " °C)." : ".")
                         : top.Key.Equals("node", StringComparison.OrdinalIgnoreCase) ? "Ton projet de programmation tourne à fond."
                         : Cap(who) + " utilise beaucoup le processeur" + (t > 0 ? " (" + t + " °C)." : "."),
                     Todo = who == null ? "C'est normal pendant un gros travail. Si ça dure, ferme ce que tu n'utilises pas."
@@ -384,36 +402,42 @@ namespace TempGauge
             }
             // 6. dodo
             if (m.IdleMin >= c.IdleMinutes && (!m.CpuLoadAvg.HasValue || m.CpuLoadAvg.Value < 20))
-                return new Verdict { Mood = Mood.Dodo, Title = "Je fais dodo", Why = "Tu n'as rien touché depuis " + (int)m.IdleMin + " minutes.", Todo = "Rien à faire. Bouge la souris pour me réveiller." };
+                return new Verdict
+                {
+                    Mood = Mood.Dodo, Title = "Je fais dodo",
+                    What = "Ton ordi se repose : il n'y a rien à faire pour lui.",
+                    Cause = "Tu n'as rien touché depuis " + (int)m.IdleMin + " minutes.",
+                    Todo = "Rien à faire. Bouge la souris pour me réveiller."
+                };
             return new Verdict
             {
                 Mood = Mood.Ok, Title = "Tout va bien",
-                Why = "Ton ordi est calme" + (t > 0 ? " (" + t + " °C)" : "") + " et ton disque est en forme.",
+                What = "Ton ordi est calme" + (t > 0 ? " (" + t + " °C)" : "") + " et ton disque est en forme.",
+                Cause = "Rien ne le fait forcer en ce moment.",
                 Todo = "Rien à faire !"
             };
         }
 
-        public static string Details(Mesures m)
+        // panneau Details : des mots de tous les jours, le terme technique entre parentheses
+        public static List<DetailRow> Details(Mesures m)
         {
-            var sb = new StringBuilder();
+            var r = new List<DetailRow>();
             var fr = CultureInfo.GetCultureInfo("fr-CA");
-            sb.AppendLine("Processeur : " + (m.CpuTemp.HasValue ? Math.Round(m.CpuTemp.Value) + " °C" : "capteur indisponible") +
-                          (m.CpuLoadAvg.HasValue ? ", occupé à " + Math.Round(m.CpuLoadAvg.Value) + " %" : ""));
-            sb.AppendLine("Mémoire : " + m.RamPct + " % utilisée sur " + Math.Round(m.RamTotalGb) + " Go");
-            sb.Append("Disque (" + m.SsdName + ") : ");
-            sb.Append(m.SsdTemp.HasValue ? Math.Round(m.SsdTemp.Value) + " °C" : "temp. inconnue");
-            if (m.SsdWear.HasValue) sb.Append(", usure " + Math.Round(m.SsdWear.Value) + " %");
-            if (m.SsdSpare.HasValue) sb.Append(", réserve " + Math.Round(m.SsdSpare.Value) + " %");
-            sb.AppendLine();
-            sb.AppendLine("Santé du disque selon Windows : " + (m.SsdHealth == "Healthy" ? "bonne" : m.SsdHealth == "Warning" ? "AVERTISSEMENT" : m.SsdHealth == "Unhealthy" ? "EN PANNE" : "inconnue"));
-            sb.AppendLine();
-            sb.AppendLine("Ce qui fait le plus travailler le processeur :");
+            r.Add(DetailRow.H("Ton ordi en ce moment"));
+            r.Add(DetailRow.R("Le cerveau (processeur)", m.CpuTemp.HasValue ? Math.Round(m.CpuTemp.Value) + " °C" : "température inconnue")); if (m.CpuLoadAvg.HasValue) r.Add(DetailRow.R("Effort du cerveau", Math.Round(m.CpuLoadAvg.Value) + " %"));
+            r.Add(DetailRow.R("La place de travail (mémoire)", m.RamPct + " % utilisée sur " + Math.Round(m.RamTotalGb) + " Go"));
+            r.Add(DetailRow.R("Le disque (" + m.SsdName + ")", m.SsdTemp.HasValue ? Math.Round(m.SsdTemp.Value) + " °C" : "température inconnue"));
+            if (m.SsdWear.HasValue) r.Add(DetailRow.R("Usure du disque", Math.Round(m.SsdWear.Value) + " %"));
+            if (m.SsdSpare.HasValue) r.Add(DetailRow.R("Zones de secours restantes", Math.Round(m.SsdSpare.Value) + " %"));
+            r.Add(DetailRow.R("Santé du disque (selon Windows)",
+                m.SsdHealth == "Healthy" ? "bonne" : m.SsdHealth == "Warning" ? "avertissement" : m.SsdHealth == "Unhealthy" ? "en panne" : "inconnue"));
+            r.Add(DetailRow.H("Ce qui fait le plus forcer le cerveau"));
             foreach (var a in m.Apps.OrderByDescending(x => x.Cpu).Take(3))
-                sb.AppendLine("  • " + Cap(a.Name) + " : " + a.Cpu.ToString("0", fr) + " %");
-            sb.AppendLine("Ce qui prend le plus de mémoire :");
+                r.Add(DetailRow.R(Cap(a.Name), a.Cpu.ToString("0", fr) + " %"));
+            r.Add(DetailRow.H("Ce qui prend le plus de place de travail"));
             foreach (var a in m.Apps.OrderByDescending(x => x.Mem).Take(3))
-                sb.AppendLine("  • " + Cap(a.Name) + " : " + Gb(a.Mem));
-            return sb.ToString().TrimEnd();
+                r.Add(DetailRow.R(Cap(a.Name), Gb(a.Mem)));
+            return r;
         }
     }
 
@@ -470,75 +494,372 @@ namespace TempGauge
         }
     }
 
+    // ------------------------------------------------------------------ bouton d'accent (style Fluent / Windows 11)
+    // Toujours dans la couleur d'accent choisie par l'utilisateur dans Windows : jamais recolore selon l'humeur.
+    internal sealed class AccentButton : Control
+    {
+        public Color Fill = Color.FromArgb(0, 95, 184), OnFill = Color.White, Surface = Color.White, FocusRing = Color.Black;
+        public bool HighContrast;
+        private bool _hover, _down;
+
+        public AccentButton()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Selectable | ControlStyles.StandardClick, true);
+            TabStop = true; Font = new Font("Segoe UI", 10.5f);
+        }
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; _down = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { _down = true; Focus(); Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { _down = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+        protected override bool IsInputKey(Keys k) { return k == Keys.Enter || k == Keys.Space || base.IsInputKey(k); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) { e.Handled = true; OnClick(EventArgs.Empty); }
+            base.OnKeyDown(e);
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Surface);
+            // etats Fluent : survol = 90 % d'opacite, appui = 80 %
+            bool act = _hover || _down;
+            Color c = HighContrast ? (act ? SystemColors.Highlight : SystemColors.ButtonFace) : _down ? Bubble.Blend(Surface, Fill, 204) : _hover ? Bubble.Blend(Surface, Fill, 230) : Fill;
+            Color tc = HighContrast ? (act ? SystemColors.HighlightText : SystemColors.ControlText) : OnFill;
+            float k = DeviceDpi / 96f;
+            using (var p = Bubble.RoundRect(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), 4f * k)) using (var br = new SolidBrush(c)) g.FillPath(br, p);
+            if (HighContrast)
+                using (var p = Bubble.RoundRect(new RectangleF(1f, 1f, Width - 3f, Height - 3f), 4f * k)) using (var pen = new Pen(SystemColors.ControlText, 2f)) g.DrawPath(pen, p);
+            if (Focused && ShowFocusCues)
+            {
+                using (var p = Bubble.RoundRect(new RectangleF(1f, 1f, Width - 3f, Height - 3f), 4f * k)) using (var pen = new Pen(FocusRing, 2f)) g.DrawPath(pen, p);
+                using (var p = Bubble.RoundRect(new RectangleF(3f, 3f, Width - 7f, Height - 7f), 2f * k)) using (var pen = new Pen(Surface, 1f)) g.DrawPath(pen, p);
+            }
+            TextRenderer.DrawText(g, Text, Font, new Rectangle(0, 0, Width, Height), tc,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+        }
+    }
+
+    // ------------------------------------------------------------------ panneau Details : titres de section + lignes "libelle ........ valeur"
+    internal sealed class DetailsView : Control
+    {
+        public Color Fill, Stroke, Surface, Text1, Text2;
+        private List<DetailRow> _rows = new List<DetailRow>();
+        private string _key = "";
+        private readonly Font _f = new Font("Segoe UI", 9f), _fh = new Font("Segoe UI Semibold", 10.5f);
+
+        public DetailsView() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true); TabStop = false; }
+        private int U(float v) { return (int)Math.Round(v * DeviceDpi / 96f); }
+
+        public bool SetRows(List<DetailRow> rows)
+        {
+            string key = string.Join("\n", rows.Select(r => (r.Head ? "#" : "") + r.Label + "|" + r.Value));
+            if (key == _key) return false;
+            _key = key; _rows = rows; Invalidate(); return true;
+        }
+        public int ContentHeight()
+        {
+            int h = U(12);
+            for (int i = 0; i < _rows.Count; i++) h += (_rows[i].Head && i > 0 ? U(10) : 0) + U(22);
+            return h + U(8);
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.Clear(Surface);
+            using (var p = Bubble.RoundRect(new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f), 4f * DeviceDpi / 96f))
+            {
+                using (var br = new SolidBrush(Fill)) g.FillPath(br, p);
+                using (var pen = new Pen(Stroke, 1f)) g.DrawPath(pen, p);
+            }
+            int pad = U(12), y = U(12), rh = U(22);
+            for (int i = 0; i < _rows.Count; i++)
+            {
+                var r = _rows[i];
+                if (r.Head)
+                {
+                    if (i > 0) y += U(10);
+                    TextRenderer.DrawText(g, r.Label, _fh, new Rectangle(pad, y, Width - 2 * pad, rh), Text1, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
+                }
+                else
+                {
+                    int vw = TextRenderer.MeasureText(g, r.Value ?? "", _f, new Size(Width, rh), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
+                    TextRenderer.DrawText(g, r.Value ?? "", _f, new Rectangle(Width - pad - vw, y, vw, rh), Text1, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+                    TextRenderer.DrawText(g, r.Label, _f, new Rectangle(pad, y, Math.Max(0, Width - 2 * pad - vw - U(12)), rh), Text2, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
+                }
+                y += rh;
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ bulle au clic
+    // Une seule structure pour toutes les humeurs (Fluent / Windows 11) :
+    //   Etat (titre) -> C'est quoi -> Cause -> Solution, puis Details . OK
+    // Fond neutre clair ou sombre selon Windows, coins de 8 px, une barre de couleur pleine hauteur par etat.
     internal sealed class Bubble : Form
     {
-        private readonly PictureBox _pic;
-        private readonly Label _title, _why, _todo, _details;
+        [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
+        [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
+
+        private static readonly bool Win11 = Environment.OSVersion.Version.Build >= 22000;
+        private readonly Label _stateCap, _title, _whatCap, _what, _causeCap, _cause, _todoCap, _todo;
         private readonly LinkLabel _more;
-        private readonly Button _ok;
+        private readonly AccentButton _ok;
+        private readonly DetailsView _view;
+        private readonly System.Windows.Forms.Timer _anim = new System.Windows.Forms.Timer { Interval = 15 };
+        private Image _img;
+        private Rectangle _imgRect;
+        private int _ruleY;
+        private Color _bg, _border, _bar;
+        private float _borderW = 1f;
+        private int _themeKey = -1;
+        private Size _regionFor;
+        private bool _open;
+        private float _reveal, _from, _to;
+        private int _t0, _dur;
+        public int ShownAt;
 
         public Bubble()
         {
-            AutoScaleMode = AutoScaleMode.Dpi; AutoScaleDimensions = new SizeF(96f, 96f);
+            AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
-            BackColor = Color.FromArgb(250, 250, 250); Font = new Font("Segoe UI", 10f);
-            Width = 400; Padding = new Padding(14);
-            _pic = new PictureBox { Left = 12, Top = 12, Width = 112, Height = 112, SizeMode = PictureBoxSizeMode.Zoom };
-            _title = new Label { Left = 132, Top = 16, Width = 256, Height = 30, Font = new Font("Segoe UI Semibold", 14f), ForeColor = Color.FromArgb(25, 25, 25) };
-            _why = new Label { Left = 132, Top = 48, Width = 256, AutoSize = false, ForeColor = Color.FromArgb(60, 60, 60) };
-            _todo = new Label { Left = 132, Width = 256, AutoSize = false, Font = new Font("Segoe UI Semibold", 10f), ForeColor = Color.FromArgb(0, 95, 184) };
-            _more = new LinkLabel { Left = 132, Width = 120, Height = 22, Text = "Détails ▾", LinkColor = Color.FromArgb(90, 90, 90) };
-            _details = new Label { Left = 16, Width = 372, AutoSize = false, Visible = false, ForeColor = Color.FromArgb(70, 70, 70), Font = new Font("Segoe UI", 9f) };
-            _ok = new Button { Width = 80, Height = 30, Text = "OK", FlatStyle = FlatStyle.System };
+            DoubleBuffered = true; Font = new Font("Segoe UI", 10.5f);
+            // echelle typographique de Windows 11 : Subtitle 20 px semi-gras, Body 14 px, Body Strong 14 px, Caption 12 px (normal : jamais de semi-gras sous 14 px)
+            _stateCap = MakeLabel(new Font("Segoe UI", 9f)); _title = MakeLabel(new Font("Segoe UI Semibold", 15f));
+            _whatCap = MakeLabel(new Font("Segoe UI", 9f)); _what = MakeLabel(new Font("Segoe UI", 10.5f));
+            _causeCap = MakeLabel(new Font("Segoe UI", 9f)); _cause = MakeLabel(new Font("Segoe UI", 10.5f));
+            _todoCap = MakeLabel(new Font("Segoe UI", 9f)); _todo = MakeLabel(new Font("Segoe UI Semibold", 10.5f));
+            _stateCap.Text = "État"; _whatCap.Text = "C'est quoi"; _causeCap.Text = "Cause"; _todoCap.Text = "Solution";
+            _more = new LinkLabel { Text = "Détails ▾", AutoSize = false, LinkBehavior = LinkBehavior.NeverUnderline, UseCompatibleTextRendering = false, TextAlign = ContentAlignment.MiddleLeft, Font = new Font("Segoe UI", 10.5f) };
+            _ok = new AccentButton { Text = "OK" };
+            _view = new DetailsView { Visible = false };
             _ok.Click += delegate { Hide(); };
-            _more.LinkClicked += delegate { _details.Visible = !_details.Visible; _more.Text = _details.Visible ? "Détails ▴" : "Détails ▾"; Relayout(); };
-            Controls.AddRange(new Control[] { _pic, _title, _why, _todo, _more, _details, _ok });
+            _more.LinkClicked += delegate { ToggleDetails(); };
+            _anim.Tick += delegate { AnimStep(); };
+            Controls.AddRange(new Control[] { _stateCap, _title, _whatCap, _what, _causeCap, _cause, _todoCap, _todo, _more, _view, _ok });
             // juste apres un clic dans la barre des taches, Windows lui rend le focus : on ignore ce premier retour.
             Deactivate += delegate { if (unchecked(Environment.TickCount - ShownAt) > 600) Hide(); };
             KeyPreview = true; KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) Hide(); };
+            ApplyTheme(Mood.Ok);
         }
 
-        [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
-        public int ShownAt;
-        public void Pop() { ShownAt = Environment.TickCount; Show(); Place(); SetForegroundWindow(Handle); Activate(); }
-        public void SetFrame(Image img) { _pic.Image = img; }
-
-        public void SetText(Verdict v, string details)
+        private static Label MakeLabel(Font f)
         {
-            _title.Text = v.Title; _why.Text = v.Why; _todo.Text = "→ " + v.Todo; _details.Text = details;
+            return new Label { AutoSize = false, Font = f, UseMnemonic = false, UseCompatibleTextRendering = false };
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get { var cp = base.CreateParams; if (Win11) cp.ClassStyle |= 0x00020000; /* ombre portee */ return cp; }
+        }
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            if (Win11) { int round = 2; DwmSetWindowAttribute(Handle, 33, ref round, 4); }   // coins arrondis de Windows 11 (8 px)
+        }
+        protected override void Dispose(bool disposing) { if (disposing) _anim.Dispose(); base.Dispose(disposing); }
+        protected override bool ShowWithoutActivation { get { return false; } }
+
+        public void Pop() { ShownAt = Environment.TickCount; Show(); Place(); SetForegroundWindow(Handle); Activate(); }
+        public void SetFrame(Image img) { _img = img; if (!_imgRect.IsEmpty) Invalidate(_imgRect); }
+
+        public void SetText(Verdict v, List<DetailRow> details)
+        {
+            ApplyTheme(v.Mood);
+            _title.Text = v.Title; _what.Text = v.What; _cause.Text = v.Cause; _todo.Text = v.Todo;
+            _view.SetRows(details);
             Relayout();
         }
 
+        // ---- Details : deplie / replie en glissant (220 ms, ralentissement en fin de course), sauf si Windows coupe les animations
+        private void ToggleDetails()
+        {
+            _open = !_open; _more.Text = _open ? "Détails ▴" : "Détails ▾";
+            _from = _reveal; _to = _open ? 1f : 0f;
+            _dur = (int)(220 * Math.Abs(_to - _from));
+            if (!System.Windows.Forms.SystemInformation.UIEffectsEnabled || _dur <= 0) { _anim.Stop(); _reveal = _to; Relayout(); return; }
+            _t0 = Environment.TickCount; _anim.Start();
+        }
+        private void AnimStep()
+        {
+            float p = Math.Min(1f, unchecked(Environment.TickCount - _t0) / (float)_dur);
+            _reveal = _from + (_to - _from) * (1f - (float)Math.Pow(1f - p, 3));
+            if (p >= 1f) { _reveal = _to; _anim.Stop(); }
+            Relayout();
+        }
+
+        // ---- couleurs : theme clair ou sombre de Windows, couleur d'accent de l'utilisateur
+        private static bool IsDark()
+        {
+            try
+            {
+                using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                    return k != null && Convert.ToInt32(k.GetValue("AppsUseLightTheme", 1)) == 0;
+            }
+            catch { return false; }
+        }
+        // palette d'accent de Windows : 0 Light3, 1 Light2, 2 Light1, 3 base, 4 Dark1, 5 Dark2, 6 Dark3 (R, V, B, A)
+        private static Color AccentShade(int index, Color fallback)
+        {
+            try
+            {
+                using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent"))
+                {
+                    var pal = k == null ? null : k.GetValue("AccentPalette") as byte[];
+                    if (pal != null && pal.Length >= (index + 1) * 4) return Color.FromArgb(pal[index * 4], pal[index * 4 + 1], pal[index * 4 + 2]);
+                }
+            }
+            catch { }
+            return fallback;
+        }
+        // une teinte par etat (valeurs de la palette Fluent, claires en theme sombre pour garder le contraste)
+        private static Color BarColor(Mood m, bool dark)
+        {
+            switch (m)
+            {
+                case Mood.Ok: return dark ? Color.FromArgb(108, 203, 95) : Color.FromArgb(15, 123, 15);         // vert
+                case Mood.Effort: return dark ? Color.FromArgb(96, 205, 255) : Color.FromArgb(0, 95, 184);      // bleu
+                case Mood.Charge: return dark ? Color.FromArgb(77, 208, 225) : Color.FromArgb(0, 120, 130);     // sarcelle
+                case Mood.Chaud: return dark ? Color.FromArgb(247, 99, 12) : Color.FromArgb(202, 80, 16);       // orange
+                case Mood.Alerte: return dark ? Color.FromArgb(255, 153, 164) : Color.FromArgb(196, 43, 28);    // rouge
+                default: return dark ? Color.FromArgb(183, 160, 232) : Color.FromArgb(115, 75, 168);            // dodo : violet
+            }
+        }
+        public static Color Blend(Color bg, Color fg, int a)
+        {
+            return Color.FromArgb(bg.R + (fg.R - bg.R) * a / 255, bg.G + (fg.G - bg.G) * a / 255, bg.B + (fg.B - bg.B) * a / 255);
+        }
+        private void ApplyTheme(Mood m)
+        {
+            bool hc = System.Windows.Forms.SystemInformation.HighContrast;
+            bool dark = !hc && IsDark(); int key = ((int)m << 2) | (dark ? 1 : 0) | (hc ? 2 : 0);
+            if (key == _themeKey) return;
+            _themeKey = key;
+            if (hc) { ApplyHighContrast(); return; }
+            _borderW = 1f; _ok.HighContrast = false;
+            Color text, sub, accent;
+            if (dark)
+            {
+                _bg = Color.FromArgb(44, 44, 44); _border = Color.FromArgb(70, 70, 70);
+                text = Color.FromArgb(255, 255, 255); sub = Color.FromArgb(206, 206, 206);
+                _view.Fill = Color.FromArgb(55, 55, 55); _view.Stroke = Color.FromArgb(66, 66, 66);
+                accent = AccentShade(1, Color.FromArgb(96, 205, 255));          // Light2 en theme sombre
+                _ok.OnFill = Color.Black; _ok.FocusRing = Color.White;
+            }
+            else
+            {
+                _bg = Color.FromArgb(249, 249, 249); _border = Color.FromArgb(229, 229, 229);
+                text = Color.FromArgb(27, 27, 27); sub = Color.FromArgb(96, 96, 96);
+                _view.Fill = Color.FromArgb(255, 255, 255); _view.Stroke = Color.FromArgb(232, 232, 232);
+                accent = AccentShade(4, Color.FromArgb(0, 95, 184));            // Dark1 en theme clair
+                _ok.OnFill = Color.White; _ok.FocusRing = Color.Black;
+            }
+            _bar = BarColor(m, dark);
+            BackColor = _bg;
+            foreach (var l in new[] { _stateCap, _title, _whatCap, _what, _causeCap, _cause, _todoCap, _todo }) l.BackColor = _bg;
+            foreach (var l in new[] { _stateCap, _whatCap, _causeCap, _todoCap }) l.ForeColor = sub;
+            foreach (var l in new[] { _title, _what, _cause, _todo }) l.ForeColor = text;
+            _view.Surface = _bg; _view.Text1 = text; _view.Text2 = sub;
+            _more.BackColor = _bg; _more.LinkColor = accent; _more.ActiveLinkColor = accent; _more.VisitedLinkColor = accent;
+            _ok.Surface = _bg; _ok.Fill = accent;
+            Invalidate(true);
+        }
+
+        // theme a contraste eleve : uniquement les couleurs systeme (jamais de gris pour le texte secondaire), bordure de 2 px
+        private void ApplyHighContrast()
+        {
+            Color win = SystemColors.Window, txt = SystemColors.WindowText;
+            _bg = win; _border = txt; _borderW = 2f; _bar = txt; BackColor = win;
+            foreach (var l in new[] { _stateCap, _title, _whatCap, _what, _causeCap, _cause, _todoCap, _todo }) { l.BackColor = win; l.ForeColor = txt; }
+            _view.Surface = win; _view.Fill = win; _view.Stroke = txt; _view.Text1 = txt; _view.Text2 = txt;
+            _more.BackColor = win; _more.LinkColor = SystemColors.HotTrack; _more.ActiveLinkColor = SystemColors.HotTrack; _more.VisitedLinkColor = SystemColors.HotTrack;
+            _ok.Surface = win; _ok.HighContrast = true; _ok.FocusRing = txt;
+            Invalidate(true);
+        }
+
+        // ---- mise en page (grille de 4 px ; tout en unites de 96 dpi, multipliees par le DPI)
         private int TextH(Label l, int w)
         {
-            return TextRenderer.MeasureText(l.Text, l.Font, new Size(w, 2000), TextFormatFlags.WordBreak).Height + 4;
+            return TextRenderer.MeasureText(l.Text, l.Font, new Size(w, 4000), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + 4;
         }
+        private int U(float v) { return (int)Math.Round(v * DeviceDpi / 96f); }
+
+        // un bloc : petit libelle a gauche, texte a droite
+        private int Block(Label cap, Label txt, int y, int L, int cw, int bx, int bw)
+        {
+            txt.SetBounds(bx, y, bw, TextH(txt, bw));
+            cap.SetBounds(L, y + U(3), cw, U(18));
+            return txt.Bottom + U(12);
+        }
+
         private void Relayout()
         {
-            float k = DeviceDpi / 96f; int w = (int)(256 * k);
-            _why.Height = TextH(_why, w); _todo.Top = _why.Bottom + (int)(6 * k); _todo.Height = TextH(_todo, w);
-            int y = Math.Max(_todo.Bottom, _pic.Bottom) + (int)(8 * k);
-            _more.Top = y; y = _more.Bottom + (int)(4 * k);
-            if (_details.Visible) { _details.Top = y; _details.Height = TextH(_details, _details.Width); y = _details.Bottom + (int)(6 * k); }
-            _ok.Left = ClientSize.Width - _ok.Width - (int)(14 * k); _ok.Top = _more.Top - (int)(4 * k);
-            Height = y + (int)(10 * k);
+            int W = U(420), L = U(16), R = U(16);
+            // en-tete : mascotte, puis "Etat" et le titre
+            _imgRect = new Rectangle(L, U(16), U(96), U(96));
+            int tx = _imgRect.Right + U(16), tw = W - tx - R;
+            int th = TextH(_title, tw), capH = U(18), blockH = capH + th;
+            int ty = _imgRect.Top + Math.Max(0, (_imgRect.Height - blockH) / 2);
+            _stateCap.SetBounds(tx, ty, tw, capH); _title.SetBounds(tx, ty + capH, tw, th);
+            int y = Math.Max(_imgRect.Bottom, _title.Bottom) + U(12);
+            _ruleY = y; y += U(13);
+            // C'est quoi, Cause, Solution
+            int cw = U(80), bx = L + cw + U(8), bw = W - bx - R;
+            y = Block(_whatCap, _what, y, L, cw, bx, bw);
+            y = Block(_causeCap, _cause, y, L, cw, bx, bw);
+            y = Block(_todoCap, _todo, y, L, cw, bx, bw);
+            // pied : Details a gauche, OK a droite
+            int bh = U(32);
+            _ok.SetBounds(W - R - U(88), y, U(88), bh);
+            _more.SetBounds(L, y, U(110), bh);
+            y += bh;
+            if (_reveal > 0.001f)
+            {
+                int full = _view.ContentHeight();
+                _view.SetBounds(L, y + (int)Math.Round(U(12) * _reveal), W - L - R, (int)Math.Round(full * _reveal));
+                _view.Visible = true; y = _view.Bottom;
+            }
+            else _view.Visible = false;
+            ClientSize = new Size(W, y + U(16));
             Place();
+            Invalidate();
         }
 
         public void Place()
         {
             var wa = Screen.PrimaryScreen.WorkingArea;
             Left = wa.Right - Width - 12; Top = wa.Bottom - Height - 12;
-            using (var gp = new GraphicsPath())
-            {
-                int r = (int)(16 * DeviceDpi / 96f);
-                gp.AddArc(0, 0, r, r, 180, 90); gp.AddArc(Width - r, 0, r, r, 270, 90);
-                gp.AddArc(Width - r, Height - r, r, r, 0, 90); gp.AddArc(0, Height - r, r, r, 90, 90); gp.CloseFigure();
+            if (Win11 || _regionFor == Size) return;
+            _regionFor = Size;   // Windows 10 : on decoupe nous-memes les coins de 8 px
+            using (var gp = RoundRect(new RectangleF(0, 0, Width, Height), Radius))
                 Region = new Region(gp);
-            }
         }
-        protected override bool ShowWithoutActivation { get { return false; } }
+        private float Radius { get { return 8f * DeviceDpi / 96f; } }   // OverlayCornerRadius
+
+        public static GraphicsPath RoundRect(RectangleF r, float rad)
+        {
+            var p = new GraphicsPath(); float d = Math.Max(1f, rad * 2f);
+            p.AddArc(r.Left, r.Top, d, d, 180, 90); p.AddArc(r.Right - d, r.Top, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.Left, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure(); return p;
+        }
+
+        // ---- dessin : barre de couleur sur toute la hauteur, mascotte, filet, bordure fine
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            using (var form = RoundRect(new RectangleF(0, 0, Width, Height), Radius))
+            {
+                g.SetClip(form);
+                using (var br = new SolidBrush(_bar)) g.FillRectangle(br, 0, 0, U(3), Height);
+                g.ResetClip();
+            }
+            if (_img != null) g.DrawImage(_img, _imgRect);
+            using (var pen = new Pen(_border, 1f)) g.DrawLine(pen, U(16), _ruleY, Width - U(16), _ruleY);
+            using (var p = RoundRect(new RectangleF(_borderW / 2f, _borderW / 2f, Width - _borderW - 0.5f, Height - _borderW - 0.5f), Radius))
+            using (var pen = new Pen(_border, _borderW)) g.DrawPath(pen, p);
+        }
     }
 
     // ------------------------------------------------------------------ application de zone de notification
@@ -609,7 +930,7 @@ namespace TempGauge
                 if (!_notified.TryGetValue(_v.UrgentKey, out last) || (DateTime.UtcNow - last).TotalHours >= 6)
                 {
                     _notified[_v.UrgentKey] = DateTime.UtcNow;
-                    _tray.ShowBalloonTip(15000, _v.Title, _v.Why + "\n" + _v.Todo, ToolTipIcon.Warning);
+                    _tray.ShowBalloonTip(15000, _v.Title, _v.Cause + "\n" + _v.Todo, ToolTipIcon.Warning);
                 }
             }
         }
@@ -647,11 +968,11 @@ namespace TempGauge
             var d = Brain.Decide(_mon, _cfg); d.Mood = m;
             switch (m)
             {
-                case Mood.Effort: d.Title = "Je travaille fort"; d.Why = "Chrome utilise beaucoup le processeur (78 °C)."; d.Todo = "Trop d'onglets ou une vidéo lourde : ferme ceux que tu n'utilises plus."; break;
-                case Mood.Charge: d.Title = "Trop d'onglets ouverts"; d.Why = "La mémoire est pleine à 91 %. Chrome en prend le plus (5,0 Go)."; d.Todo = "Ferme les onglets de Chrome que tu n'utilises plus."; break;
-                case Mood.Chaud: d.Title = "J'ai chaud !"; d.Why = "Le processeur est à 92 °C. Ton projet de programmation me fait travailler fort."; d.Todo = "Pose l'ordi sur une table (pas sur le lit ni un coussin) pour que l'air passe."; break;
-                case Mood.Alerte: d.Title = "Ton disque (SSD) s'use"; d.Why = "Ton disque a atteint 92 % de sa durée de vie prévue."; d.Todo = "Copie tes fichiers importants maintenant (clé USB, disque externe ou OneDrive). Ensuite, prévois de changer le disque."; break;
-                case Mood.Dodo: d.Title = "Je fais dodo"; d.Why = "Tu n'as rien touché depuis 12 minutes."; d.Todo = "Rien à faire. Bouge la souris pour me réveiller."; break;
+                case Mood.Effort: d.Title = "Je travaille fort"; d.What = "Le processeur, c'est le cerveau de ton ordi. Là, il a beaucoup de travail à faire."; d.Cause = "Chrome utilise beaucoup le processeur (78 °C)."; d.Todo = "Trop d'onglets ou une vidéo lourde : ferme ceux que tu n'utilises plus."; break;
+                case Mood.Charge: d.Title = "Trop d'onglets ouverts"; d.What = "La mémoire, c'est la place de travail de ton ordi : tout ce qui est ouvert s'y trouve. Là, elle est presque pleine."; d.Cause = "Elle est pleine à 91 %. Chrome en prend le plus (5,0 Go)."; d.Todo = "Ferme les onglets de Chrome que tu n'utilises plus."; break;
+                case Mood.Chaud: d.Title = "J'ai chaud !"; d.What = "Le processeur, c'est le cerveau de ton ordi. Là, il chauffe."; d.Cause = "Le processeur est à 92 °C. Ton projet de programmation me fait travailler fort."; d.Todo = "Pose l'ordi sur une table (pas sur le lit ni un coussin) pour que l'air passe."; break;
+                case Mood.Alerte: d.Title = "Ton disque s'use"; d.What = "Le disque (SSD), c'est l'endroit où ton ordi range tes fichiers. Comme un pneu, il s'use avec le temps, et là il approche de la fin."; d.Cause = "Il a déjà servi à 92 % de sa durée de vie prévue."; d.Todo = "Copie tes fichiers importants maintenant (clé USB, disque externe ou OneDrive). Ensuite, prévois de changer le disque."; break;
+                case Mood.Dodo: d.Title = "Je fais dodo"; d.What = "Ton ordi se repose : il n'y a rien à faire pour lui."; d.Cause = "Tu n'as rien touché depuis 12 minutes."; d.Todo = "Rien à faire. Bouge la souris pour me réveiller."; break;
             }
             return d;
         }
@@ -698,6 +1019,7 @@ namespace TempGauge
             if (args.Length > 1 && args[0] == "--capture")
             {
                 Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
                 var app = new TrayApp(Settings.Load(Path.Combine(dir, "TempGauge.ini")), Mood.Ok, false);
                 Thread.Sleep(4500); Application.DoEvents();
                 app.Capture(args[1]);
