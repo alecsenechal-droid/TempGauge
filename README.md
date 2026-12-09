@@ -48,7 +48,7 @@ TempGauge fait l'inverse : **une seule petite tête**, qui change d'humeur, et u
 | Yeux fermés et « Z » | **Dodo** : personne n'a touché l'ordi depuis 10 minutes | Rien à faire. |
 
 - **Survol** : une phrase courte, par exemple « Tout va bien · 58 °C ».
-- **Clic** : une bulle explique pourquoi et quoi faire. **Détails** montre les chiffres.
+- **Clic** : une carte explique la situation en quatre temps : **État** (le titre), **C'est quoi** (le terme technique en mots de tous les jours), **Cause** et **Solution**. La barre de couleur sur le côté suit l'humeur, et la carte suit le thème clair ou sombre de Windows. **Détails** déplie les chiffres, rangés par sections.
 - **Notification** : seulement pour les vraies urgences, au plus une fois aux 6 heures pour la même.
 - La mascotte traduit les noms techniques : `node` devient « ton projet de programmation »,
   `MsMpEng` devient « l'antivirus de Windows (il fait un scan) ».

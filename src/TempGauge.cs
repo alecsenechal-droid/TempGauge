@@ -505,8 +505,10 @@ namespace TempGauge
         public AccentButton()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Selectable | ControlStyles.StandardClick, true);
-            TabStop = true; Font = new Font("Segoe UI", 10.5f);
+            TabStop = true; Font = _own;
         }
+        private readonly Font _own = new Font("Segoe UI", 10.5f);
+        protected override void Dispose(bool disposing) { base.Dispose(disposing); if (disposing) _own.Dispose(); }
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
         protected override void OnMouseLeave(EventArgs e) { _hover = false; _down = false; Invalidate(); base.OnMouseLeave(e); }
         protected override void OnMouseDown(MouseEventArgs e) { _down = true; Focus(); Invalidate(); base.OnMouseDown(e); }
@@ -550,6 +552,7 @@ namespace TempGauge
         private readonly Font _f = new Font("Segoe UI", 9f), _fh = new Font("Segoe UI Semibold", 10.5f);
 
         public DetailsView() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true); TabStop = false; }
+        protected override void Dispose(bool disposing) { base.Dispose(disposing); if (disposing) { _f.Dispose(); _fh.Dispose(); } }
         private int U(float v) { return (int)Math.Round(v * DeviceDpi / 96f); }
 
         public bool SetRows(List<DetailRow> rows)
@@ -612,6 +615,7 @@ namespace TempGauge
         private int _ruleY;
         private Color _bg, _border, _bar;
         private float _borderW = 1f;
+        private readonly List<Font> _fonts = new List<Font>();
         private int _themeKey = -1;
         private Size _regionFor;
         private bool _open;
@@ -623,14 +627,14 @@ namespace TempGauge
         {
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
-            DoubleBuffered = true; Font = new Font("Segoe UI", 10.5f);
+            DoubleBuffered = true; Font = Fnt("Segoe UI", 10.5f);
             // echelle typographique de Windows 11 : Subtitle 20 px semi-gras, Body 14 px, Body Strong 14 px, Caption 12 px (normal : jamais de semi-gras sous 14 px)
-            _stateCap = MakeLabel(new Font("Segoe UI", 9f)); _title = MakeLabel(new Font("Segoe UI Semibold", 15f));
-            _whatCap = MakeLabel(new Font("Segoe UI", 9f)); _what = MakeLabel(new Font("Segoe UI", 10.5f));
-            _causeCap = MakeLabel(new Font("Segoe UI", 9f)); _cause = MakeLabel(new Font("Segoe UI", 10.5f));
-            _todoCap = MakeLabel(new Font("Segoe UI", 9f)); _todo = MakeLabel(new Font("Segoe UI Semibold", 10.5f));
+            _stateCap = MakeLabel(Fnt("Segoe UI", 9f)); _title = MakeLabel(Fnt("Segoe UI Semibold", 15f));
+            _whatCap = MakeLabel(Fnt("Segoe UI", 9f)); _what = MakeLabel(Fnt("Segoe UI", 10.5f));
+            _causeCap = MakeLabel(Fnt("Segoe UI", 9f)); _cause = MakeLabel(Fnt("Segoe UI", 10.5f));
+            _todoCap = MakeLabel(Fnt("Segoe UI", 9f)); _todo = MakeLabel(Fnt("Segoe UI Semibold", 10.5f));
             _stateCap.Text = "État"; _whatCap.Text = "C'est quoi"; _causeCap.Text = "Cause"; _todoCap.Text = "Solution";
-            _more = new LinkLabel { Text = "Détails ▾", AutoSize = false, LinkBehavior = LinkBehavior.NeverUnderline, UseCompatibleTextRendering = false, TextAlign = ContentAlignment.MiddleLeft, Font = new Font("Segoe UI", 10.5f) };
+            _more = new LinkLabel { Text = "Détails ▾", AutoSize = false, LinkBehavior = LinkBehavior.NeverUnderline, UseCompatibleTextRendering = false, TextAlign = ContentAlignment.MiddleLeft, Font = Fnt("Segoe UI", 10.5f) };
             _ok = new AccentButton { Text = "OK" };
             _view = new DetailsView { Visible = false };
             _ok.Click += delegate { Hide(); };
@@ -640,8 +644,11 @@ namespace TempGauge
             // juste apres un clic dans la barre des taches, Windows lui rend le focus : on ignore ce premier retour.
             Deactivate += delegate { if (unchecked(Environment.TickCount - ShownAt) > 600) Hide(); };
             KeyPreview = true; KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) Hide(); };
+            Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnUserPrefs;
             ApplyTheme(Mood.Ok);
         }
+
+        private Font Fnt(string family, float pt) { var f = new Font(family, pt); _fonts.Add(f); return f; }
 
         private static Label MakeLabel(Font f)
         {
@@ -657,15 +664,26 @@ namespace TempGauge
             base.OnHandleCreated(e);
             if (Win11) { int round = 2; DwmSetWindowAttribute(Handle, 33, ref round, 4); }   // coins arrondis de Windows 11 (8 px)
         }
-        protected override void Dispose(bool disposing) { if (disposing) _anim.Dispose(); base.Dispose(disposing); }
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            if (!Visible) { _anim.Stop(); _reveal = _to; }   // pas d'animation sur une fenetre cachee
+            base.OnVisibleChanged(e);
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { _anim.Dispose(); Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPrefs; }
+            base.Dispose(disposing);
+            if (disposing) foreach (var f in _fonts) f.Dispose();
+        }
         protected override bool ShowWithoutActivation { get { return false; } }
 
         public void Pop() { ShownAt = Environment.TickCount; Show(); Place(); SetForegroundWindow(Handle); Activate(); }
         public void SetFrame(Image img) { _img = img; if (!_imgRect.IsEmpty) Invalidate(_imgRect); }
 
-        public void SetText(Verdict v, List<DetailRow> details)
+        // shown = humeur de la mascotte (apres anti-clignotement) : la barre de couleur doit lui correspondre
+        public void SetText(Verdict v, List<DetailRow> details, Mood shown)
         {
-            ApplyTheme(v.Mood);
+            ApplyTheme(shown);
             _title.Text = v.Title; _what.Text = v.What; _cause.Text = v.Cause; _todo.Text = v.Todo;
             _view.SetRows(details);
             Relayout();
@@ -689,7 +707,14 @@ namespace TempGauge
         }
 
         // ---- couleurs : theme clair ou sombre de Windows, couleur d'accent de l'utilisateur
-        private static bool IsDark()
+        private bool? _dark;
+        private void OnUserPrefs(object s, Microsoft.Win32.UserPreferenceChangedEventArgs e) { _dark = null; _themeKey = -1; }
+        private bool IsDark()
+        {
+            if (_dark.HasValue) return _dark.Value;
+            _dark = ReadDark(); return _dark.Value;
+        }
+        private static bool ReadDark()
         {
             try
             {
@@ -820,15 +845,17 @@ namespace TempGauge
                 _view.Visible = true; y = _view.Bottom;
             }
             else _view.Visible = false;
-            ClientSize = new Size(W, y + U(16));
-            Place();
+            PlaceSized(W, y + U(16));
             Invalidate();
         }
 
-        public void Place()
+        public void Place() { PlaceSized(Width, Height); }
+
+        // taille et position d'un seul coup : la carte reste ancree en bas a droite sans sauter
+        private void PlaceSized(int w, int h)
         {
             var wa = Screen.PrimaryScreen.WorkingArea;
-            Left = wa.Right - Width - 12; Top = wa.Bottom - Height - 12;
+            SetBounds(wa.Right - w - 12, wa.Bottom - h - 12, w, h);
             if (Win11 || _regionFor == Size) return;
             _regionFor = Size;   // Windows 10 : on decoupe nous-memes les coins de 8 px
             using (var gp = RoundRect(new RectangleF(0, 0, Width, Height), Radius))
@@ -922,7 +949,7 @@ namespace TempGauge
             string tip = _v.Title + (_mon.CpuTemp.HasValue ? " · " + Math.Round(_mon.CpuTemp.Value) + " °C" : "");
             if (tip.Length > 63) tip = tip.Substring(0, 63);
             if (tip != _lastTip) { _tray.Text = tip; _lastTip = tip; }
-            if (_bubble.Visible) _bubble.SetText(_v, Brain.Details(_mon));
+            if (_bubble.Visible) _bubble.SetText(_v, Brain.Details(_mon), _shown);
 
             if (_v.Urgent && !_forced.HasValue)
             {
@@ -943,7 +970,7 @@ namespace TempGauge
             {
                 var v = m == Mood.Ok ? Brain.Decide(_mon, _cfg) : Demo(m);
                 if (m == Mood.Ok) v.Mood = Mood.Ok;
-                _bubble.SetText(v, Brain.Details(_mon));
+                _bubble.SetText(v, Brain.Details(_mon), m);
                 _bubble.SetFrame(_frames.Big[m][1 % _frames.Big[m].Count]);
                 _frames.Big[m][1 % _frames.Big[m].Count].Save(Path.Combine(dir, "image_" + m.ToString().ToLowerInvariant() + ".png"));
                 _bubble.Show(); _bubble.Place(); Application.DoEvents();
@@ -991,7 +1018,7 @@ namespace TempGauge
 
         private void ShowBubble()
         {
-            _bubble.SetText(_v, Brain.Details(_mon));
+            _bubble.SetText(_v, Brain.Details(_mon), _shown);
             _bubble.SetFrame(_frames.Big[_shown][0]);
             _bubble.Pop();
         }
